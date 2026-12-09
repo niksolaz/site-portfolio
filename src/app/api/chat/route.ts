@@ -138,7 +138,7 @@ export async function POST(req: Request) {
 
     // --- AI classification con timeout esplicito ---
     const { object } = await generateObject({
-      model: google('gemini-2.0-flash'),
+      model: google('gemini-3.8-flash'),
       schema: analysisSchema,
       system: buildSystemPrompt(locale),
       prompt: `Messaggio del visitatore da analizzare:\n"""\n${message}\n"""`,
