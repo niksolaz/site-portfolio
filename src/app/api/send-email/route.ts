@@ -1,13 +1,10 @@
 /**
  * POST /api/send-email
  *
- * Proxy server-side per EmailJS. Invia l'email di notifica quando un visitatore
- * e' classificato come "lead". Le chiavi EmailJS (service_id, template_id,
- * public_key) sono SOLO lato server — NESSUNA variabile NEXT_PUBLIC_*.
+ * Salva i messaggi del form di contatto in un database Notion
+ * (`email-personal-site`) quando il visitatore e' classificato come "lead".
  *
- * Questo sostituisce la chiamata diretta da client (Contact.tsx → emailjs.send)
- * con una chiamata indiretta (Contact.tsx → POST /api/send-email → EmailJS API).
- *
+ * Campi salvati: sender_name, sender_email, message.
  * Data minimization (GDPR): al server arrivano name, email, message.
  * Questi dati sono gia' stati forniti volontariamente dall'utente nel form.
  */
@@ -51,21 +48,19 @@ function validatePayload(body: unknown): EmailPayload | null {
 
 export async function POST(req: NextRequest) {
   // Verifica che le variabili d'ambiente siano configurate.
-  const serviceId = process.env.EMAILJS_SERVICE_ID;
-  const templateId = process.env.EMAILJS_TEMPLATE_ID;
-  const publicKey = process.env.EMAILJS_PUBLIC_KEY;
-  const privateKey = process.env.EMAILJS_PRIVATE_KEY;
+  const notionKey = process.env.NOTION_API_KEY;
+  const databaseId = process.env.NOTION_DATABASE_ID;
 
-  if (!serviceId || !templateId || !publicKey || !privateKey) {
+  if (!notionKey || !databaseId) {
     console.error(
       JSON.stringify({
         ts: new Date().toISOString(),
         context: "POST /api/send-email",
-        detail: "EmailJS env vars missing",
+        detail: "Notion env vars missing",
       }),
     );
     return Response.json(
-      { error: "Configurazione email non disponibile." },
+      { error: "Configurazione database non disponibile." },
       { status: 500 },
     );
   }
@@ -86,32 +81,31 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // --- Chiamata EmailJS REST API (lato server) ---
-  // Usiamo l'endpoint pubblico di EmailJS. La public_key e' progettata
-  // per essere usata in chiamate API; service_id e template_id restano
-  // visibili solo lato server (non nel bundle JS del browser).
+  // --- Salvataggio su Notion ---
   try {
-    const response = await fetch(
-      "https://api.emailjs.com/api/v1.0/email/send",
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          service_id: serviceId,
-          template_id: templateId,
-          user_id: publicKey,
-          accessToken: privateKey,
-          template_params: {
-            from_name: payload.name,
-            to_name: "Nicola",
-            from_email: payload.email,
-            to_email: process.env.OWNER_EMAIL || "[EMAIL]",
-            message: payload.message,
-          },
-        }),
-        signal: AbortSignal.timeout(10_000),
+    const response = await fetch("https://api.notion.com/v1/pages", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${notionKey}`,
+        "Content-Type": "application/json",
+        "Notion-Version": "2022-06-28",
       },
-    );
+      body: JSON.stringify({
+        parent: { database_id: databaseId },
+        properties: {
+          sender_name: {
+            title: [{ text: { content: payload.name } }],
+          },
+          sender_email: {
+            email: payload.email,
+          },
+          message: {
+            rich_text: [{ text: { content: payload.message } }],
+          },
+        },
+      }),
+      signal: AbortSignal.timeout(10_000),
+    });
 
     if (!response.ok) {
       const text = await response.text().catch(() => "");
@@ -119,11 +113,12 @@ export async function POST(req: NextRequest) {
         JSON.stringify({
           ts: new Date().toISOString(),
           context: "POST /api/send-email",
-          detail: `EmailJS returned ${response.status}`,
+          detail: `Notion returned ${response.status}`,
+          body: text.slice(0, 500),
         }),
       );
       return Response.json(
-        { error: "Errore nell'invio dell'email." },
+        { error: "Errore nel salvataggio del messaggio." },
         { status: 502 },
       );
     }
@@ -138,7 +133,7 @@ export async function POST(req: NextRequest) {
       }),
     );
     return Response.json(
-      { error: "Errore nell'invio dell'email." },
+      { error: "Errore nel salvataggio del messaggio." },
       { status: 502 },
     );
   }
