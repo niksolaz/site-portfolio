@@ -2,10 +2,11 @@
  * POST /api/send-email
  *
  * Salva i messaggi del form di contatto in un database Notion
- * (`email-personal-site`) quando il visitatore e' classificato come "lead".
+ * (`email-personal-site`). I messaggi classificati come "spam" non
+ * vengono mai inviati a questo endpoint.
  *
- * Campi salvati: sender_name, sender_email, message.
- * Data minimization (GDPR): al server arrivano name, email, message.
+ * Campi salvati: sender_name, sender_email, message, category.
+ * Data minimization (GDPR): al server arrivano name, email, message, category.
  * Questi dati sono gia' stati forniti volontariamente dall'utente nel form.
  */
 
@@ -18,16 +19,19 @@ export const runtime = "nodejs";
 // ---------------------------------------------------------------------------
 const MAX_FIELD_LENGTH = 2000;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const VALID_CATEGORIES = ["info", "lead", "other"] as const;
+type Category = (typeof VALID_CATEGORIES)[number];
 
 interface EmailPayload {
   name: string;
   email: string;
   message: string;
+  category: Category;
 }
 
 function validatePayload(body: unknown): EmailPayload | null {
   if (!body || typeof body !== "object") return null;
-  const { name, email, message } = body as Record<string, unknown>;
+  const { name, email, message, category } = body as Record<string, unknown>;
 
   if (typeof name !== "string" || name.trim().length === 0 || name.length > 200)
     return null;
@@ -38,11 +42,17 @@ function validatePayload(body: unknown): EmailPayload | null {
     message.length > MAX_FIELD_LENGTH
   )
     return null;
+  if (
+    typeof category !== "string" ||
+    !VALID_CATEGORIES.includes(category as Category)
+  )
+    return null;
 
   return {
     name: name.trim(),
     email: email.trim().toLowerCase(),
     message: message.trim(),
+    category: category as Category,
   };
 }
 
@@ -101,6 +111,9 @@ export async function POST(req: NextRequest) {
           },
           message: {
             rich_text: [{ text: { content: payload.message } }],
+          },
+          category: {
+            select: { name: payload.category },
           },
         },
       }),

@@ -80,9 +80,8 @@ const Contact = ({ local }: ContactProps) => {
     setForm({ ...form, [e.target.name]: e.target.value })
   }
 
-  // Invia il lead al server, che a sua volta chiama EmailJS.
-  // Le chiavi EmailJS sono SOLO lato server — nessuna NEXT_PUBLIC_*.
-  const notifyOwnerByEmail = (): Promise<{ ok: boolean }> =>
+  // Salva il messaggio su Notion via API server-side.
+  const saveToNotion = (category: string): Promise<{ ok: boolean }> =>
     fetch('/api/send-email', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -90,6 +89,7 @@ const Contact = ({ local }: ContactProps) => {
         name: form.name,
         email: form.email,
         message: form.message,
+        category,
       }),
     }).then((res) => res.json() as Promise<{ ok: boolean }>)
 
@@ -106,21 +106,22 @@ const Contact = ({ local }: ContactProps) => {
       })
 
       switch (category) {
-        // 2. Richiesta di informazioni: mostra subito la risposta FAQ nel modale.
+        // 2. Richiesta di informazioni: mostra risposta FAQ e salva su Notion.
         case 'info': {
           setModalReply(reply || store.i18n.contactNeutralMessage[local])
           setModalOpen(true)
           setForm({ name: '', email: '', message: '' })
+          // Salvataggio in background (fire-and-forget).
+          saveToNotion('info').catch(() => {})
           break
         }
 
-        // 3. Potenziale cliente/collaborazione: invia email via server.
+        // 3. Potenziale cliente/collaborazione: salva su Notion.
         case 'lead': {
-          const result = await notifyOwnerByEmail()
+          const result = await saveToNotion('lead')
           if (result.ok) {
             showAlert({ text: store.i18n.contactSuccessMessage[local], type: 'success' })
           } else {
-            // L'email potrebbe non essere partita.
             showAlert({ text: store.i18n.contactErrorMessage[local], type: 'danger' })
           }
           const timer = setTimeout(() => {
