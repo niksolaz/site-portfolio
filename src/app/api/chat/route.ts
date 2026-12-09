@@ -166,9 +166,11 @@ export async function POST(req: Request) {
   } catch (error) {
     // Structured logging: MAI loggare il messaggio utente o l'errore completo.
     const reason = error instanceof Error ? error.constructor.name : typeof error
-    logError('POST /api/chat', reason)
+    const detail = error instanceof Error ? error.message.slice(0, 200) : ''
+    logError('POST /api/chat', `${reason}: ${detail}`)
+    // DEBUG TEMPORANEO: includere il dettaglio errore nella response
     return Response.json(
-      { error: "Errore durante l'analisi del messaggio." },
+      { error: `Errore durante l'analisi del messaggio. [${reason}: ${detail}]` },
       { status: 500 },
     )
   }
