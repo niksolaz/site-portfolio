@@ -186,11 +186,8 @@ export async function POST(req: Request) {
       error instanceof Error ? error.constructor.name : typeof error;
     const detail = error instanceof Error ? error.message.slice(0, 200) : "";
     logError("POST /api/chat", `${reason}: ${detail}`);
-    // DEBUG TEMPORANEO: includere il dettaglio errore nella response
     return Response.json(
-      {
-        error: `Errore durante l'analisi del messaggio. [${reason}: ${detail}]`,
-      },
+      { error: "Errore durante l'analisi del messaggio." },
       { status: 500 },
     );
   }
